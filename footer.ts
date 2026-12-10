@@ -125,10 +125,11 @@ export function createSpeedFooter(
       const locationLine = inlineStatuses.length
         ? alignStats(dim(locationText), dim(inlineStatuses.join(" • ")), width)
         : truncateToWidth(dim(locationText), width, "…");
-      const lines = [locationLine, alignStats(left, dim(right), width)];
+      const lines = [locationLine];
       // Apply the current theme at render time, not when the status was stored.
       // Explicit warning/error colors supplied by another extension remain intact.
       if (overflowStatuses.length) lines.push(truncateToWidth(dim(overflowStatuses.join(" ")), width, "…"));
+      lines.push(alignStats(left, dim(right), width));
       return lines;
     },
   };

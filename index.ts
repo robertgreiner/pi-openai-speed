@@ -14,7 +14,7 @@ export function parseSpeed(value: unknown): Speed | undefined {
 }
 
 export function supported(model: { provider: string; id: string; api: string } | undefined): boolean {
-  return model?.id === "gpt-6-astra" && (
+  return (model?.id === "gpt-6-astra" || model?.id === "gpt-6.2-astra") && (
     (model.provider === "openai-codex" && model.api === "openai-codex-responses") ||
     (model.provider === "openai" && model.api === "openai-responses")
   );
@@ -157,7 +157,7 @@ export default function openaiSpeed(pi: ExtensionAPI, defaultsPath = join(getAge
         return;
       }
       if (!supported(ctx.model)) {
-        ctx.ui.notify("Select openai-codex/gpt-6-astra or openai/gpt-6-astra first.", "warning");
+        ctx.ui.notify("Select GPT-6.2 Astra or GPT-6 Astra on openai-codex or openai first.", "warning");
         return;
       }
       // Never change paid routing partway through an active agent/tool loop.

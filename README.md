@@ -1,7 +1,7 @@
 # Pi OpenAI Speed
 
-Normal, Fast, and Ultrafast controls for GPT-6 Astra in [Pi](https://pi.dev).
-Requires Pi 1.3.0+. Only `openai-codex/gpt-6-astra` and `openai/gpt-6-astra` are affected.
+Normal, Fast, and Ultrafast controls for GPT-6.2 Astra and GPT-6 Astra in [Pi](https://pi.dev).
+Requires Pi 1.3.0+. Only the exact `gpt-6.2-astra` and `gpt-6-astra` models on `openai-codex` or `openai` are affected.
 
 ## Install
 
@@ -15,7 +15,7 @@ Installation alone does **not** enable a paid tier. Remove any old manual copy i
 
 ## Use
 
-Select GPT-6 Astra with `/model`, then:
+Select GPT-6.2 Astra or GPT-6 Astra with `/model`, then:
 
 ```text
 /reload
@@ -48,7 +48,7 @@ second footer replacement: the last setter wins. Display never changes routing.
 
 Extension statuses use the same muted footer color and share spare space on the
 working-directory row. The model/effort/speed/throughput row stays unchanged.
-Only statuses that do not fit use an extra row on narrow terminals; explicit
+Only statuses that do not fit use an extra row above the model on narrow terminals; explicit
 warning/error colors are preserved. Colors follow the active theme.
 
 ## Token throughput is now a separate package
@@ -96,13 +96,13 @@ For matching startup defaults, merge into Pi's `settings.json`:
 ```json
 {
   "defaultProvider": "openai-codex",
-  "defaultModel": "gpt-6-astra",
+  "defaultModel": "gpt-6.2-astra",
   "defaultThinkingLevel": "xhigh"
 }
 ```
 
 Per-model thinking settings can override the global default; set
-`modelThinkingLevels["openai-codex/gpt-6-astra"]` to `"xhigh"` if necessary.
+`modelThinkingLevels["openai-codex/gpt-6.2-astra"]` to `"xhigh"` if necessary.
 Resuming an existing session retains its model, thinking, and explicit speed.
 
 ## Wire behavior and caveats
@@ -120,9 +120,9 @@ The Codex path was live-tested; the API-key path follows OpenAI documentation bu
 was not live-tested. The extension never hides rejections or retries on a cheaper
 tier. Upstream routing may still downgrade requests.
 
-**Cost:** OpenAI's Codex documentation lists Fast at 2.5x included subscription
-usage / 2x purchased-credit rates, and Ultrafast at 8x / 6x respectively. Eligibility
-applies. API-key rates are separate. Pi's built-in dollar estimate is **not reliable
+**Cost:** For GPT-6.2 Astra, Codex lists Ultrafast at 6x Standard included usage.
+Purchased-credit rates, eligibility, and other models' multipliers differ; check
+[Codex speed pricing](https://developers.openai.com/codex/pricing/#speed-multipliers). API-key rates are separate. Pi's built-in dollar estimate is **not reliable
 for these overrides**; no speculative billing correction is made.
 
 **Reporting:** Codex OAuth may echo `service_tier: "default"` on faster requests.
