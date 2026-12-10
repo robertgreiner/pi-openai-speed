@@ -48,6 +48,28 @@ test("wire values and strict scope", () => {
   assert.equal(supported({ ...astra, id: "gpt-6-sol" }), false);
 });
 
+test("6.2 Astra gets the Ultrafast default and inline footer, not a cross-model override", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-speed-astra62-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "openai-speed.json");
+  writeFileSync(file, JSON.stringify({ defaultSpeed: "ultrafast" }));
+  for (const [provider, api] of [["openai-codex", "openai-codex-responses"], ["openai", "openai-responses"]]) {
+    const h = harness(undefined, file);
+    h.ctx.mode = "tui";
+    h.ctx.model = { id: "gpt-6.2-astra", provider, api };
+    h.call("session_start", { reason: "startup" });
+    assert.equal(typeof h.footer(), "function");
+    const payload = { model: h.ctx.model.id, reasoning: { effort: "xhigh" } };
+    assert.deepEqual(h.call("before_provider_request", { payload }), { ...payload, service_tier: "ultrafast" });
+    assert.equal(h.call("before_provider_request", { payload: { model: astra.id } }), undefined);
+    assert.equal(supported({ ...h.ctx.model, api: "other" }), false);
+    h.ctx.model.id = "gpt-6.2-sol";
+    h.call("model_select");
+    assert.equal(h.footer(), undefined);
+    assert.equal(h.call("before_provider_request", { payload }), undefined);
+  }
+});
+
 test("no override until selected; request changes only service_tier", async () => {
   const h = harness(); h.call("session_start", { reason: "startup" });
   const payload = { model: astra.id, reasoning: { effort: "xhigh" }, tools: [{ name: "read" }], input: [], store: false };
