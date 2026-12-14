@@ -1,7 +1,14 @@
 # Pi OpenAI Speed
 
-Normal, Fast, and Ultrafast controls for GPT-6.2 Astra and GPT-6 Astra in [Pi](https://pi.dev).
-Requires Pi 1.3.0+. Only the exact `gpt-6.2-astra` and `gpt-6-astra` models on `openai-codex` or `openai` are affected.
+Speed controls for [Pi](https://pi.dev) 1.3.0+ on `openai-codex` and `openai` Responses.
+
+| Models | Available settings |
+| --- | --- |
+| `gpt-6-astra`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.2-sol` | Normal, Fast, Ultrafast |
+| `gpt-6.3-astra` | Normal, Fast |
+
+Only these exact model IDs receive overrides. **Upgrade note:** a saved speed or
+personal default now also applies to the listed Sol models. Faster tiers use more allowance.
 
 ## Install
 
@@ -15,7 +22,7 @@ Installation alone does **not** enable a paid tier. Remove any old manual copy i
 
 ## Use
 
-Select GPT-6.2 Astra or GPT-6 Astra with `/model`, then:
+Select an Ultrafast-capable model with `/model`, then:
 
 ```text
 /reload
@@ -28,11 +35,13 @@ Select GPT-6.2 Astra or GPT-6 Astra with `/model`, then:
 - `/speed ultrafast` requests Ultrafast.
 - `/speed status` reports the selection, configured default, and last request's raw
   tier metadata and diagnostic visible-text rate.
-- `pi --speed ultrafast` opts in at startup; select an Astra model as usual.
+- `pi --speed ultrafast` opts in at startup.
 
 Thinking effort is never changed. Selection is stored on the session branch and
-survives reload/resume. Switching to another model makes the setting inactive.
-Changes are refused during an active turn.
+survives reload/resume. Switching models preserves the footer and preference.
+For example, switching from GPT-6.2 Astra to GPT-6.3 Astra pauses Ultrafast
+without requesting a different tier. Switch back and Ultrafast resumes.
+Use `/speed status` to see why a preference is paused. Changes are refused during an active turn.
 
 The selected mode appears beside the model and effort:
 
@@ -43,7 +52,7 @@ gpt-6-astra • xhigh • ultrafast
 This is the **requested** mode, not confirmation of execution or billing tier.
 The public custom-footer API retains working directory, branch, session name,
 token/cache/cost/context stats, and other extensions' statuses. It restores the
-stock footer when inactive. Like any footer replacement, it cannot compose with a
+stock footer when no speed is selected. Like any footer replacement, it cannot compose with a
 second footer replacement: the last setter wins. Display never changes routing.
 
 Extension statuses use the same muted footer color and share spare space on the
@@ -129,7 +138,7 @@ for these overrides**; no speculative billing correction is made.
 Keep requested tier, reported metadata, and observed throughput separate. Speed
 alone does not establish execution or billing tier.
 
-**Virtual routing:** the scope guard requires both the selected physical Astra
+**Virtual routing:** the scope guard requires both the selected physical OpenAI
 model and matching wire model. A virtual model selection does not inherit the
 speed override. No automatic routing is implemented.
 

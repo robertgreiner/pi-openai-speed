@@ -48,7 +48,7 @@ test("wire values and strict scope", () => {
   assert.equal(supported({ ...astra, id: "gpt-6-sol" }), false);
 });
 
-test("6.2 Astra gets the Ultrafast default and inline footer, not a cross-model override", (t) => {
+test("Ultrafast follows eligible models, not mismatched payloads or APIs", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "pi-speed-astra62-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "openai-speed.json");
@@ -58,15 +58,19 @@ test("6.2 Astra gets the Ultrafast default and inline footer, not a cross-model 
     h.ctx.mode = "tui";
     h.ctx.model = { id: "gpt-6.2-astra", provider, api };
     h.call("session_start", { reason: "startup" });
-    assert.equal(typeof h.footer(), "function");
-    const payload = { model: h.ctx.model.id, reasoning: { effort: "xhigh" } };
-    assert.deepEqual(h.call("before_provider_request", { payload }), { ...payload, service_tier: "ultrafast" });
-    assert.equal(h.call("before_provider_request", { payload: { model: astra.id } }), undefined);
-    assert.equal(supported({ ...h.ctx.model, api: "other" }), false);
-    h.ctx.model.id = "gpt-6.2-sol";
-    h.call("model_select");
-    assert.equal(h.footer(), undefined);
-    assert.equal(h.call("before_provider_request", { payload }), undefined);
+    const footer = h.footer();
+    assert.equal(typeof footer, "function");
+    for (const id of ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-astra"]) {
+      h.ctx.model = { id, provider, api };
+      h.call("model_select");
+      assert.equal(h.footer(), footer);
+      const payload = { model: id, reasoning: { effort: "xhigh" } };
+      assert.deepEqual(h.call("before_provider_request", { payload }), { ...payload, service_tier: "ultrafast" });
+      const other = id === astra.id ? "gpt-6.2-sol" : astra.id;
+      assert.equal(h.call("before_provider_request", { payload: { model: other } }), undefined);
+      assert.equal(supported({ ...h.ctx.model, api: "other" }), false);
+    }
+    assert.deepEqual(h.entries, []);
   }
 });
 
@@ -108,18 +112,46 @@ test("invalid selection and active turns do not change state; normal resets tier
   assert.equal(h.call("before_provider_request", { payload: { model: astra.id, service_tier: "ultrafast" } }).service_tier, "default");
 });
 
-test("TUI uses an inline footer only for supported models and restores it on shutdown", async () => {
+test("6.3 Astra keeps Ultrafast saved without silently requesting a different tier", async () => {
+  const h = harness("ultrafast");
+  h.ctx.model.id = "gpt-6.3-astra";
+  h.call("session_start", { reason: "startup" });
+  const payload = { model: h.ctx.model.id };
+  assert.equal(h.call("before_provider_request", { payload }), undefined);
+  assert.equal(h.status(), undefined);
+  await h.command("status", h.ctx);
+  assert.match(h.notifications.at(-1)!, /ultrafast.*unavailable.*fast/i);
+  await h.command("ultrafast", h.ctx);
+  assert.match(h.notifications.at(-1)!, /unavailable/i);
+  assert.equal(h.entries.length, 1);
+  h.ctx.model.id = "gpt-6.2-sol";
+  h.call("model_select");
+  assert.equal(h.call("before_provider_request", { payload: { model: h.ctx.model.id } }).service_tier, "ultrafast");
+  h.ctx.model.id = payload.model;
+  h.call("model_select");
+  await h.command("fast", h.ctx);
+  assert.equal(h.call("before_provider_request", { payload }).service_tier, "priority");
+});
+
+test("TUI keeps one footer across models, clearing it on opt-out or shutdown", async () => {
   const h = harness(); h.ctx.mode = "tui";
   h.call("session_start", { reason: "startup" });
   assert.equal(h.footer(), undefined);
   await h.command("ultrafast", h.ctx);
-  assert.equal(typeof h.footer(), "function");
+  const footer = h.footer();
+  assert.equal(typeof footer, "function");
   assert.equal(h.status(), undefined);
-  h.ctx.model.id = "other-model";
-  h.call("model_select");
+  for (const id of ["gpt-6.3-astra", "other-model", "gpt-6.4-astra", astra.id]) {
+    h.ctx.model.id = id;
+    h.call("model_select");
+    assert.equal(h.footer(), footer);
+    const result = h.call("before_provider_request", { payload: { model: id } });
+    assert.equal(result?.service_tier, id === astra.id ? "ultrafast" : undefined);
+  }
+  h.entries.length = 0;
+  h.call("session_tree");
   assert.equal(h.footer(), undefined);
-  h.ctx.model.id = astra.id;
-  h.call("model_select");
+  await h.command("fast", h.ctx);
   assert.equal(typeof h.footer(), "function");
   h.call("session_shutdown");
   assert.equal(h.footer(), undefined);

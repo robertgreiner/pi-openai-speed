@@ -1,4 +1,4 @@
-/** Astra service-tier controls for Pi 1.3.0. See README.md for caveats and usage. */
+/** OpenAI service-tier controls for Pi 1.3.0+. See README.md for caveats and usage. */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -13,11 +13,14 @@ export function parseSpeed(value: unknown): Speed | undefined {
   return typeof value === "string" && SPEEDS.includes(value as Speed) ? value as Speed : undefined;
 }
 
-export function supported(model: { provider: string; id: string; api: string } | undefined): boolean {
-  return (model?.id === "gpt-6-astra" || model?.id === "gpt-6.2-astra") && (
-    (model.provider === "openai-codex" && model.api === "openai-codex-responses") ||
-    (model.provider === "openai" && model.api === "openai-responses")
-  );
+// Explicit model IDs, never a family prefix: a new release may offer fewer tiers.
+const ULTRAFAST = new Set(["gpt-6-astra", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.2-sol"]);
+
+export function supported(model: { provider: string; id: string; api: string } | undefined, speed: Speed = "normal"): boolean {
+  if (!model) return false;
+  const responses = (model.provider === "openai-codex" && model.api === "openai-codex-responses") ||
+    (model.provider === "openai" && model.api === "openai-responses");
+  return responses && (ULTRAFAST.has(model.id) || (model.id === "gpt-6.3-astra" && speed !== "ultrafast"));
 }
 
 export function wireTier(speed: Speed, provider: string): string {
@@ -48,23 +51,25 @@ export default function openaiSpeed(pi: ExtensionAPI, defaultsPath = join(getAge
   let lastSample: SpeedSample | undefined;
   let footerInstalled = false;
 
-  pi.registerFlag("speed", { type: "string", description: "Astra service tier: normal, fast, ultrafast (separate from thinking)" });
+  pi.registerFlag("speed", { type: "string", description: "OpenAI service tier: normal, fast, ultrafast (separate from thinking)" });
 
   function updateStatus(ctx: ExtensionContext) {
-    const active = supported(ctx.model) && explicitlySelected;
+    const active = explicitlySelected && supported(ctx.model, speed);
     if (ctx.mode !== "tui") {
       ctx.ui.setStatus(STATUS, active ? `speed:${speed} (requested)` : undefined);
       return;
     }
-    // TUI: keep the requested mode beside model/effort, not on a separate status row.
+    // Pi's ctx.model is live. Reuse the same footer and branch watcher across
+    // switches; a model's tier eligibility must not change the terminal layout.
     ctx.ui.setStatus(STATUS, undefined);
-    if (active) {
-      ctx.ui.setFooter((tui, theme, data) => createSpeedFooter(ctx, pi, tui, theme, data, () => speed));
-      footerInstalled = true;
-    } else if (footerInstalled) {
+    if (footerInstalled === explicitlySelected) return;
+    if (explicitlySelected) {
+      ctx.ui.setFooter((tui, theme, data) => createSpeedFooter(ctx, pi, tui, theme, data,
+        () => supported(ctx.model, speed) ? speed : "speed paused"));
+    } else {
       ctx.ui.setFooter(undefined);
-      footerInstalled = false;
     }
+    footerInstalled = explicitlySelected;
   }
 
   function restore(ctx: ExtensionContext) {
@@ -125,7 +130,7 @@ export default function openaiSpeed(pi: ExtensionAPI, defaultsPath = join(getAge
   });
 
   pi.registerCommand("speed", {
-    description: "Astra speed: normal | fast | ultrafast | status; no argument opens a picker",
+    description: "OpenAI speed: normal | fast | ultrafast | status; no argument opens a picker",
     getArgumentCompletions: (prefix) => [...SPEEDS, "status"]
       .filter((value) => value.startsWith(prefix)).map((value) => ({ value, label: value })),
     handler: async (args, ctx) => {
@@ -133,7 +138,9 @@ export default function openaiSpeed(pi: ExtensionAPI, defaultsPath = join(getAge
       if (requested === "status") {
         const sample = lastSample;
         const lines = [
-          `Astra speed: ${explicitlySelected ? speed : "normal (no override)"}${supported(ctx.model) ? "" : " — inactive for this model"}.`,
+          !explicitlySelected ? "OpenAI speed: no override."
+            : supported(ctx.model, speed) ? `OpenAI speed: ${speed} requested.`
+            : `Saved: ${speed}. Unavailable on ${ctx.model?.id ?? "this model"}; no override.${supported(ctx.model) ? " Fast is available." : ""}`,
           `Configured default: ${defaultSpeed ?? "none"}. Saved session choices and --speed override it.`,
           "Thinking is unchanged. Faster tiers may consume more allowance; Pi's dollar estimate is not tier-aware here.",
         ];
@@ -145,9 +152,14 @@ export default function openaiSpeed(pi: ExtensionAPI, defaultsPath = join(getAge
         ctx.ui.notify(lines.join("\n"), "info");
         return;
       }
+      if (!requested && !supported(ctx.model)) {
+        ctx.ui.notify("No speed controls for this model. Speed preference unchanged.", "warning");
+        return;
+      }
       if (!requested && ctx.hasUI) {
-        const labels = ["normal — standard tier", "fast — higher usage", "ultrafast — highest usage"];
-        const chosen = await ctx.ui.select("Astra speed (does not change thinking)", labels);
+        const labels = ["normal — standard tier", "fast — higher usage"];
+        if (supported(ctx.model, "ultrafast")) labels.push("ultrafast — highest usage");
+        const chosen = await ctx.ui.select("OpenAI speed (does not change thinking)", labels);
         if (!chosen) return;
         requested = SPEEDS[labels.indexOf(chosen)] ?? "";
       }
@@ -156,8 +168,8 @@ export default function openaiSpeed(pi: ExtensionAPI, defaultsPath = join(getAge
         ctx.ui.notify("Usage: /speed normal|fast|ultrafast|status", "warning");
         return;
       }
-      if (!supported(ctx.model)) {
-        ctx.ui.notify("Select GPT-6.2 Astra or GPT-6 Astra on openai-codex or openai first.", "warning");
+      if (!supported(ctx.model, parsed)) {
+        ctx.ui.notify(`${parsed} unavailable on ${ctx.model?.id ?? "this model"}. Speed preference unchanged.${supported(ctx.model) ? " Fast is available." : ""}`, "warning");
         return;
       }
       // Never change paid routing partway through an active agent/tool loop.
@@ -166,7 +178,7 @@ export default function openaiSpeed(pi: ExtensionAPI, defaultsPath = join(getAge
         return;
       }
       select(parsed, ctx);
-      ctx.ui.notify(`Astra: ${speed} requested. Thinking unchanged.${speed === "normal" ? "" : " Higher usage/cost applies; Pi's cost estimate may undercount."}`, "info");
+      ctx.ui.notify(`OpenAI: ${speed} requested. Thinking unchanged.${speed === "normal" ? "" : " Higher usage/cost applies; Pi's cost estimate may undercount."}`, "info");
     },
   });
 
@@ -176,7 +188,7 @@ export default function openaiSpeed(pi: ExtensionAPI, defaultsPath = join(getAge
     const payload = record(event.payload);
     const model = ctx.model;
     // This event lacks a model field: require both the selected model and wire model to match.
-    if (!model || !supported(model) || !payload || payload.model !== model.id) return;
+    if (!model || !supported(model, speed) || !payload || payload.model !== model.id) return;
     const tier = explicitlySelected ? wireTier(speed, model.provider) : payload.service_tier;
     const reasoning = record(payload.reasoning);
     measurement = {

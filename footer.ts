@@ -1,7 +1,7 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI, ExtensionContext, ReadonlyFooterDataProvider, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, type TUI } from "@earendil-works/pi-tui";
-import { record, type Speed } from "./metrics.ts";
+import { record } from "./metrics.ts";
 
 const oneLine = (text: string) => text.replace(/[\r\n\t]/g, " ").replace(/ +/g, " ").trim();
 
@@ -35,7 +35,7 @@ export function createSpeedFooter(
   tui: Pick<TUI, "requestRender">,
   theme: Theme,
   data: ReadonlyFooterDataProvider,
-  getSpeed: () => Speed,
+  getSpeedLabel: () => string,
 ) {
   let cachedKey: string | undefined;
   let totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
@@ -101,7 +101,7 @@ export function createSpeedFooter(
         ? theme.fg((percent ?? 0) > 90 ? "error" : "warning", part) : dim(part)).join(" ");
 
       const thinking = model?.reasoning ? ` • ${pi.getThinkingLevel() === "off" ? "thinking off" : pi.getThinkingLevel()}` : "";
-      let right = `${model?.id ?? "no-model"}${thinking} • ${getSpeed()}`;
+      let right = `${model?.id ?? "no-model"}${thinking} • ${getSpeedLabel()}`;
       const statuses = data.getExtensionStatuses();
       const tokenStatus = oneLine(statuses.get("token-speed") ?? "");
       const inlineTokens = tokenStatus.length > 0 && visibleWidth(`${right} • ${tokenStatus}`) <= width;
