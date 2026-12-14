@@ -133,6 +133,22 @@ test("6.3 Astra keeps Ultrafast saved without silently requesting a different ti
   assert.equal(h.call("before_provider_request", { payload }).service_tier, "priority");
 });
 
+test("opt-in Fast fallback leaves the Ultrafast preference intact", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-speed-fallback-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "openai-speed.json");
+  writeFileSync(file, JSON.stringify({ defaultSpeed: "ultrafast", fastFallback: true }));
+  const h = harness(undefined, file);
+  h.call("session_start", { reason: "startup" });
+  for (const [id, tier] of [["gpt-6.3-astra", "priority"], ["other", undefined], ["gpt-6.2-astra", "ultrafast"]] as const) {
+    h.ctx.model.id = id;
+    h.call("model_select");
+    assert.equal(h.call("before_provider_request", { payload: { model: id } })?.service_tier, tier);
+    assert.equal(h.status(), tier && `speed:${tier === "priority" ? "fast" : tier} (requested)`);
+  }
+  assert.deepEqual(h.entries, []);
+});
+
 test("TUI keeps one footer across models, clearing it on opt-out or shutdown", async () => {
   const h = harness(); h.ctx.mode = "tui";
   h.call("session_start", { reason: "startup" });

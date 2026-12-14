@@ -94,7 +94,11 @@ Create `~/.pi/agent/openai-speed.json` (or under `PI_CODING_AGENT_DIR`):
 { "defaultSpeed": "ultrafast" }
 ```
 
-Valid values: `normal`, `fast`, `ultrafast`. Remove the property or file for no
+Optional: add `"fastFallback": true` to request Fast on GPT-6.3 Astra when
+Ultrafast is selected. The footer shows Fast there and Ultrafast again when
+switching back. This is off by default and never retries a failed request.
+
+Valid default speeds: `normal`, `fast`, `ultrafast`. Remove the property or file for no
 override. This is a deliberate cost/allowance opt-in; the package never creates it.
 `/reload` rereads it. Precedence: startup `--speed` → saved branch choice → personal
 default → no override. Later `/speed` choices persist on that branch. Malformed

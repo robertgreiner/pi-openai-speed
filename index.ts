@@ -27,25 +27,29 @@ export function wireTier(speed: Speed, provider: string): string {
   return speed === "normal" ? "default" : speed === "fast" && provider === "openai-codex" ? "priority" : speed;
 }
 
-export function readDefaultSpeed(path: string): Speed | undefined {
+function readDefaults(path: string): { defaultSpeed?: Speed; fastFallback?: boolean } {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
     throw error;
   }
   const config = record(JSON.parse(text));
   if (!config) throw new Error("Speed defaults must be an object");
-  if (config.defaultSpeed === undefined) return undefined;
   const speed = parseSpeed(config.defaultSpeed);
-  if (!speed) throw new Error("Invalid defaultSpeed");
-  return speed;
+  if (config.defaultSpeed !== undefined && !speed) throw new Error("Invalid defaultSpeed");
+  return { defaultSpeed: speed, fastFallback: config.fastFallback === true };
+}
+
+export function readDefaultSpeed(path: string): Speed | undefined {
+  return readDefaults(path).defaultSpeed;
 }
 
 export default function openaiSpeed(pi: ExtensionAPI, defaultsPath = join(getAgentDir(), "openai-speed.json")) {
   let speed: Speed = "normal";
   let defaultSpeed: Speed | undefined;
+  let fastFallback = false;
   let explicitlySelected = false;
   let measurement: Measurement | undefined;
   let lastSample: SpeedSample | undefined;
@@ -53,10 +57,15 @@ export default function openaiSpeed(pi: ExtensionAPI, defaultsPath = join(getAge
 
   pi.registerFlag("speed", { type: "string", description: "OpenAI service tier: normal, fast, ultrafast (separate from thinking)" });
 
+  function effectiveSpeed(model: ExtensionContext["model"]): Speed | undefined {
+    if (supported(model, speed)) return speed;
+    if (fastFallback && speed === "ultrafast" && supported(model, "fast")) return "fast";
+  }
+
   function updateStatus(ctx: ExtensionContext) {
-    const active = explicitlySelected && supported(ctx.model, speed);
     if (ctx.mode !== "tui") {
-      ctx.ui.setStatus(STATUS, active ? `speed:${speed} (requested)` : undefined);
+      const active = explicitlySelected && effectiveSpeed(ctx.model);
+      ctx.ui.setStatus(STATUS, active ? `speed:${active} (requested)` : undefined);
       return;
     }
     // Pi's ctx.model is live. Reuse the same footer and branch watcher across
@@ -65,7 +74,7 @@ export default function openaiSpeed(pi: ExtensionAPI, defaultsPath = join(getAge
     if (footerInstalled === explicitlySelected) return;
     if (explicitlySelected) {
       ctx.ui.setFooter((tui, theme, data) => createSpeedFooter(ctx, pi, tui, theme, data,
-        () => supported(ctx.model, speed) ? speed : "speed paused"));
+        () => effectiveSpeed(ctx.model) ?? "speed paused"));
     } else {
       ctx.ui.setFooter(undefined);
     }
@@ -74,8 +83,11 @@ export default function openaiSpeed(pi: ExtensionAPI, defaultsPath = join(getAge
 
   function restore(ctx: ExtensionContext) {
     defaultSpeed = undefined;
+    fastFallback = false;
     try {
-      defaultSpeed = readDefaultSpeed(defaultsPath);
+      const defaults = readDefaults(defaultsPath);
+      defaultSpeed = defaults.defaultSpeed;
+      fastFallback = defaults.fastFallback === true;
     } catch {
       ctx.ui.notify("Cannot read openai-speed.json or invalid defaultSpeed; no default tier override applied.", "warning");
     }
@@ -137,9 +149,10 @@ export default function openaiSpeed(pi: ExtensionAPI, defaultsPath = join(getAge
       let requested = args.trim().toLowerCase();
       if (requested === "status") {
         const sample = lastSample;
+        const active = effectiveSpeed(ctx.model);
         const lines = [
           !explicitlySelected ? "OpenAI speed: no override."
-            : supported(ctx.model, speed) ? `OpenAI speed: ${speed} requested.`
+            : active ? `OpenAI speed: ${active} requested.${active !== speed ? ` Saved: ${speed}.` : ""}`
             : `Saved: ${speed}. Unavailable on ${ctx.model?.id ?? "this model"}; no override.${supported(ctx.model) ? " Fast is available." : ""}`,
           `Configured default: ${defaultSpeed ?? "none"}. Saved session choices and --speed override it.`,
           "Thinking is unchanged. Faster tiers may consume more allowance; Pi's dollar estimate is not tier-aware here.",
@@ -188,11 +201,12 @@ export default function openaiSpeed(pi: ExtensionAPI, defaultsPath = join(getAge
     const payload = record(event.payload);
     const model = ctx.model;
     // This event lacks a model field: require both the selected model and wire model to match.
-    if (!model || !supported(model, speed) || !payload || payload.model !== model.id) return;
-    const tier = explicitlySelected ? wireTier(speed, model.provider) : payload.service_tier;
+    const active = effectiveSpeed(model);
+    if (!model || !active || !payload || payload.model !== model.id) return;
+    const tier = explicitlySelected ? wireTier(active, model.provider) : payload.service_tier;
     const reasoning = record(payload.reasoning);
     measurement = {
-      speed,
+      speed: active,
       requestedTier: typeof tier === "string" ? tier : "omitted",
       model: model.id,
       provider: model.provider,
